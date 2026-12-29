@@ -257,7 +257,7 @@ Engineers run the exact same review engine locally before pushing:
 - `pr-copilot chat`
   - Interactive terminal REPL pre-loaded with the current branch diff and any findings from `review`, allowing engineers to ask follow-up questions or explore fixes (uses `llm.local`, with optional `--provider <name>` and `--model <name>` overrides).
 - `pr-copilot init`
-  - Interactive setup wizard that creates `.pr-copilot.yml` and `.github/workflows/pr-copilot.yml`.
+  - Interactive setup wizard that creates `.pr-copilot.yml` (V1 local config only; `.github/workflows/pr-copilot.yml` generation is deferred to V2 until the §12.3 CI Implementation Gate is resolved).
 
 ---
 

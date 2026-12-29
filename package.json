@@ -1,0 +1,19 @@
+{
+  "name": "pr-copilot",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local-first AI code reviewer built for daily pre-PR workflows",
+  "type": "module",
+  "engines": {
+    "node": ">=24.18.0"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
