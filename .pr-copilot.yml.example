@@ -1,0 +1,43 @@
+# pr-copilot configuration (V1 schema — all fields optional)
+# Only nested `llm.local` and `llm.ci` profiles are valid.
+# Flat `llm.*` keys and a separate `llm.qa` block are rejected.
+
+llm:
+  local:
+    backend: agent-cli # agent-cli | api (V1 implements agent-cli only)
+    provider: antigravity-cli # invokes `agy`; Google AI Plus (Antigravity Plus) plan
+    model: gemini-helium # verify model ID with the installed `agy` CLI
+    auth_source: antigravity-account # owned by `agy`; future `api` backends use api_key_env
+    max_tool_calls: 20 # bounded repo-tool steps per local review
+    max_tokens: 32000 # token ceiling per local review
+  ci: # reserved for V2 GitHub Actions self-hosted runner
+    backend: agent-cli
+    provider: antigravity-cli
+    model: gemini-helium
+    auth_source: antigravity-account
+    runner: self-hosted
+    qa_model: gemini-helium # model used for CI PR @mention Q&A
+    max_tool_calls: 15
+    max_tokens: 24000
+
+review:
+  auto_review: true
+  block_on_severity: critical # critical | warning | info | none
+  block_count_threshold: 1 # fail when findings >= block_on_severity reach this count
+  max_inline_comments: 10
+  ignore_paths:
+    - "dist/**"
+    - "*.lock"
+    - "**/*.generated.*"
+  focus:
+    - security
+    - bugs
+    - race-conditions
+    - logic-errors
+
+rules:
+  auto_discover: true # reads CLAUDE.md, AGENTS.md, .cursorrules if present
+  custom_instructions: ""
+
+discord: # reserved for V2 outbound webhook notifications
+  notify_on: [critical] # subset of [critical, warning, info], or [always], or [never]
