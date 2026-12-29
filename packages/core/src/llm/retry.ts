@@ -5,6 +5,7 @@ export interface RetryOptions {
   initialDelayMs?: number | undefined;
   maxDelayMs?: number | undefined;
   sleep?: ((ms: number) => Promise<void>) | undefined;
+  onRetry?: ((error: LlmError, attempt: number, delayMs: number) => void) | undefined;
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
@@ -32,6 +33,7 @@ export async function withRetry<T>(
       }
       const delay = Math.min(maxDelayMs, initialDelayMs * 2 ** attempt);
       attempt += 1;
+      options.onRetry?.(err, attempt, delay);
       await sleep(delay);
     }
   }

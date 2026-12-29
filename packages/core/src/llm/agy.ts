@@ -14,6 +14,7 @@ import {
   type LLMProvider,
   type LlmGenerateRequest,
   type LlmGenerateResponse,
+  type LlmProgressEvent,
   type TokenUsage,
 } from "./types.js";
 
@@ -23,6 +24,7 @@ export interface AgyCommandInput {
   stdin: string;
   cwd?: string | undefined;
   timeoutMs?: number | undefined;
+  onStdoutLine?: ((line: string) => void) | undefined;
 }
 
 export interface AgyCommandOutput {
@@ -62,6 +64,7 @@ interface AgyResultPayload {
   response?: string;
   structured_output?: unknown;
   error?: string | { message?: string };
+  finished_reason?: string;
   duration_seconds?: number;
   usage?: AgyUsagePayload;
 }
@@ -239,6 +242,7 @@ function defaultRunner(input: AgyCommandInput): Promise<AgyCommandOutput> {
     const stderrChunks: Buffer[] = [];
     let stdoutBytes = 0;
     let stderrBytes = 0;
+    let stdoutLineBuf = "";
     let settled = false;
 
     const timer =
@@ -272,6 +276,18 @@ function defaultRunner(input: AgyCommandInput): Promise<AgyCommandOutput> {
       if (stdoutBytes <= MAX_BUFFER_BYTES) {
         stdoutChunks.push(chunk);
       }
+      if (input.onStdoutLine) {
+        stdoutLineBuf += chunk.toString("utf8");
+        let newlineIdx = stdoutLineBuf.indexOf("\n");
+        while (newlineIdx !== -1) {
+          const line = stdoutLineBuf.slice(0, newlineIdx).trim();
+          stdoutLineBuf = stdoutLineBuf.slice(newlineIdx + 1);
+          if (line) {
+            input.onStdoutLine(line);
+          }
+          newlineIdx = stdoutLineBuf.indexOf("\n");
+        }
+      }
     });
 
     child.stderr.on("data", (chunk: Buffer) => {
@@ -302,6 +318,10 @@ function defaultRunner(input: AgyCommandInput): Promise<AgyCommandOutput> {
 
     child.on("close", (exitCode) => {
       finish(() => {
+        if (input.onStdoutLine && stdoutLineBuf.trim()) {
+          input.onStdoutLine(stdoutLineBuf.trim());
+          stdoutLineBuf = "";
+        }
         resolve({
           stdout: Buffer.concat(stdoutChunks).toString("utf8"),
           stderr: Buffer.concat(stderrChunks).toString("utf8"),
@@ -368,12 +388,74 @@ export class AntigravityCliProvider implements LLMProvider {
         message: { content: prompt },
       })}\n`;
 
+      let sawResponding = false;
+      const handleStdoutLine = request.onProgress
+        ? (line: string): void => {
+            let parsed: Record<string, unknown>;
+            try {
+              parsed = JSON.parse(line) as Record<string, unknown>;
+            } catch {
+              return;
+            }
+            const eventType = parsed["event"];
+            if (eventType === "init" && parsed["init"] && typeof parsed["init"] === "object") {
+              const init = parsed["init"] as Record<string, unknown>;
+              const ev: LlmProgressEvent = {
+                type: "init",
+                conversationId:
+                  typeof parsed["conversation_id"] === "string"
+                    ? parsed["conversation_id"]
+                    : undefined,
+                model: typeof init["model"] === "string" ? init["model"] : undefined,
+              };
+              request.onProgress?.(ev);
+              return;
+            }
+            if (
+              eventType === "step_update" &&
+              parsed["step_update"] &&
+              typeof parsed["step_update"] === "object"
+            ) {
+              const step = parsed["step_update"] as Record<string, unknown>;
+              const toolInfo = step["tool_info"] as Record<string, unknown> | undefined;
+              const toolName =
+                toolInfo && typeof toolInfo["name"] === "string" ? toolInfo["name"] : undefined;
+              if (toolName) {
+                request.onProgress?.({
+                  type: "tool",
+                  name: toolName,
+                  state: typeof step["state"] === "string" ? step["state"] : undefined,
+                });
+                return;
+              }
+              if (step["step_type"] === "agent_response" && !sawResponding) {
+                sawResponding = true;
+                request.onProgress?.({ type: "responding" });
+              }
+              return;
+            }
+            if (eventType === "result" && parsed["result"] && typeof parsed["result"] === "object") {
+              const res = parsed["result"] as AgyResultPayload;
+              request.onProgress?.({
+                type: "done",
+                durationMs: Number.isFinite(res.duration_seconds)
+                  ? Math.round(res.duration_seconds! * 1000)
+                  : undefined,
+                totalTokens: Number.isFinite(res.usage?.total_tokens)
+                  ? res.usage!.total_tokens
+                  : undefined,
+              });
+            }
+          }
+        : undefined;
+
       const output = await this.runner({
         command: this.binary,
         args,
         stdin,
         cwd: request.cwd,
         timeoutMs,
+        onStdoutLine: handleStdoutLine,
       });
 
       let parsed: { result: AgyResultPayload; conversationId?: string | undefined };
@@ -387,6 +469,16 @@ export class AntigravityCliProvider implements LLMProvider {
       }
 
       const { result, conversationId } = parsed;
+      if (result.finished_reason === "print_timeout") {
+        const detail =
+          extractErrorText(result.error) ||
+          output.stderr.trim() ||
+          `print timeout after ${Math.ceil(timeoutMs / 1000)}s`;
+        throw new TimeoutError(
+          `Antigravity CLI timed out for model "${request.model}". Verify the model ID with "agy models". Details: ${detail}`,
+        );
+      }
+
       const status = (result.status ?? "SUCCESS").toUpperCase();
       if (status !== "SUCCESS" || (output.exitCode !== null && output.exitCode !== 0)) {
         const detail = extractErrorText(result.error) || output.stderr.trim() || status;

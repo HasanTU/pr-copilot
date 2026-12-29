@@ -96,7 +96,8 @@ describe("pr-copilot CLI smoke tests", () => {
         provider: failingProvider,
       });
       assert.equal(code1, 1);
-      assert.equal(err1.read(), "");
+      assert.ok(err1.read().includes("Loading diff (staged)..."));
+      assert.ok(err1.read().includes("Reviewing 1 changed file(s)"));
       assert.ok(out1.read().includes("[CRITICAL]"));
       assert.ok(out1.read().includes("Breaking constant change"));
       assert.ok(!out1.read().includes("\x1b["));
@@ -124,7 +125,7 @@ describe("pr-copilot CLI smoke tests", () => {
         provider: passingProvider,
       });
       assert.equal(code2, 0);
-      assert.equal(err2.read(), "");
+      assert.ok(err2.read().includes("Reviewing 1 changed file(s)"));
       const parsed = JSON.parse(out2.read()) as {
         riskScore: string;
         passed: boolean;

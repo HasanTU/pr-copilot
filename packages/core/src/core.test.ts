@@ -15,6 +15,7 @@ import {
   InvalidResponseError,
   PathSecurityError,
   RateLimitError,
+  TimeoutError,
   UnsupportedProviderError,
   buildReviewMessages,
   createProvider,
@@ -243,6 +244,69 @@ describe("llm & retry", () => {
       (err: unknown) =>
         err instanceof AuthError && !err.message.includes("sk-secretvalue123456"),
     );
+
+    const timedOut = new AntigravityCliProvider({
+      runner: async () => ({
+        stdout: JSON.stringify({
+          event: "result",
+          result: {
+            status: "SUCCESS",
+            response: "",
+            finished_reason: "print_timeout",
+          },
+        }),
+        stderr: "error: print timeout after 30s",
+        exitCode: 0,
+      }),
+    });
+
+    await assert.rejects(
+      () => timedOut.generate({ messages: [{ role: "user", content: "hi" }], model: "gemini-helium-medium" }),
+      TimeoutError,
+    );
+
+    const progressEvents: string[] = [];
+    const streaming = new AntigravityCliProvider({
+      runner: async (input) => {
+        const initLine = JSON.stringify({
+          event: "init",
+          conversation_id: "c1",
+          init: { model: "gemini-helium-medium" },
+        });
+        const toolLine = JSON.stringify({
+          event: "step_update",
+          step_update: { step_type: "tool", state: "ACTIVE", tool_info: { name: "view_file" } },
+        });
+        const respLine = JSON.stringify({
+          event: "step_update",
+          step_update: { step_type: "agent_response", text_delta: "hi" },
+        });
+        const resultLine = JSON.stringify({
+          event: "result",
+          result: {
+            status: "SUCCESS",
+            response: "hi",
+            duration_seconds: 1.2,
+            usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12 },
+          },
+        });
+        input.onStdoutLine?.(initLine);
+        input.onStdoutLine?.(toolLine);
+        input.onStdoutLine?.(respLine);
+        input.onStdoutLine?.(resultLine);
+        return {
+          stdout: [initLine, toolLine, respLine, resultLine].join("\n"),
+          stderr: "",
+          exitCode: 0,
+        };
+      },
+    });
+    await streaming.generate({
+      messages: [{ role: "user", content: "hi" }],
+      model: "gemini-helium-medium",
+      onProgress: (ev) => progressEvents.push(ev.type),
+    });
+    assert.deepEqual(progressEvents, ["init", "tool", "responding", "done"]);
   });
 
   it("retries transient rate limits and does not retry auth errors", async () => {

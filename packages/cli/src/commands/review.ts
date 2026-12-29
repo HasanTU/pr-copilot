@@ -124,6 +124,9 @@ export async function runReviewCommand(args: readonly string[], io: CliIo): Prom
         model: opts.model,
       },
       provider: io.provider,
+      onProgress: (message) => {
+        io.stderr.write(`${message}\n`);
+      },
     });
 
     if (opts.json) {

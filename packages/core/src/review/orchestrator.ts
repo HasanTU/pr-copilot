@@ -7,6 +7,7 @@ import {
   InvalidResponseError,
   emptyUsage,
   type LLMProvider,
+  type LlmProgressEvent,
   type TokenUsage,
 } from "../llm/types.js";
 import { BudgetGuard, type BudgetSnapshot } from "../tools/budget.js";
@@ -70,6 +71,7 @@ export interface RunReviewOptions {
   overrides?: LlmOverrides | undefined;
   maxRepairRetries?: number | undefined;
   timeoutMs?: number | undefined;
+  onProgress?: ((message: string) => void) | undefined;
 }
 
 function dedupeAndSortFindings(findings: readonly ReviewFinding[]): ReviewFinding[] {
@@ -132,6 +134,12 @@ function placeFindings(
 export async function runReview(options: RunReviewOptions): Promise<ReviewResult> {
   const startedAt = Date.now();
   const profile = resolveLlmProfile(options.config, "local", options.overrides);
+  const progress = options.onProgress;
+  const diffLabel =
+    options.diffMode.mode === "base"
+      ? `base ${options.diffMode.baseBranch ?? "auto"}`
+      : options.diffMode.mode;
+  progress?.(`Loading diff (${diffLabel})...`);
   const diff =
     options.diff ??
     (await getDiff(options.repoRoot, options.diffMode, options.config.review.ignore_paths));
@@ -142,6 +150,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewResult
   });
 
   if (diff.files.length === 0) {
+    progress?.("No non-ignored changes found — skipping model call.");
     return {
       summary: "No non-ignored changes found to review.",
       riskScore: "none",
@@ -185,16 +194,46 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewResult
   let cumulativeOutput = 0;
   let cumulativeTotal = 0;
 
+  progress?.(
+    `Reviewing ${diff.files.length} changed file(s) with ${provider.name} (${profile.model})...`,
+  );
+
+  const forwardLlmProgress = (event: LlmProgressEvent): void => {
+    if (!progress) {
+      return;
+    }
+    if (event.type === "init") {
+      const modelNote = event.model ? ` using ${event.model}` : "";
+      progress(`Agent session started${modelNote}...`);
+    } else if (event.type === "tool") {
+      progress(`Agent inspecting repo: ${event.name}`);
+    } else if (event.type === "responding") {
+      progress("Generating structured review...");
+    } else if (event.type === "done") {
+      const secs = event.durationMs !== undefined ? `${(event.durationMs / 1000).toFixed(1)}s` : "";
+      const tok = event.totalTokens !== undefined ? `${event.totalTokens} tokens` : "";
+      const detail = [secs, tok].filter(Boolean).join(", ");
+      progress(detail ? `Agent completed (${detail}).` : "Agent completed.");
+    }
+  };
+
   for (let attempt = 0; attempt <= maxRepairRetries; attempt++) {
-    const response = await withRetry(() =>
-      provider.generate({
-        messages,
-        model: profile.model,
-        cwd: options.repoRoot,
-        jsonSchema: REVIEW_JSON_SCHEMA,
-        maxTokens: profile.max_tokens,
-        timeoutMs: options.timeoutMs,
-      }),
+    const response = await withRetry(
+      () =>
+        provider.generate({
+          messages,
+          model: profile.model,
+          cwd: options.repoRoot,
+          jsonSchema: REVIEW_JSON_SCHEMA,
+          maxTokens: profile.max_tokens,
+          timeoutMs: options.timeoutMs,
+          onProgress: forwardLlmProgress,
+        }),
+      {
+        onRetry: (err, retryAttempt, delayMs) => {
+          progress?.(`Retrying after transient error (${retryAttempt}): ${err.name} in ${delayMs}ms...`);
+        },
+      },
     );
 
     budget.recordUsage(response.usage);
@@ -213,6 +252,7 @@ export async function runReview(options: RunReviewOptions): Promise<ReviewResult
       if (budget.snapshot().exhausted) {
         throw err;
       }
+      progress?.("Model output failed JSON validation — requesting repair pass...");
       messages = buildRepairMessages(initialMessages, response.text, err.message);
     }
   }

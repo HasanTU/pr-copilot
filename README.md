@@ -29,7 +29,7 @@ pr-copilot init
 pr-copilot review --staged
 pr-copilot review --base main
 pr-copilot review --staged --json
-pr-copilot review --base main --provider antigravity-cli --model gemini-helium
+pr-copilot review --base main --provider antigravity-cli --model gemini-helium-medium
 
 # Start an interactive Q&A session over the current diff
 pr-copilot chat --staged

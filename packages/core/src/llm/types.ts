@@ -17,6 +17,12 @@ export interface TokenUsage {
   cacheReadTokens?: number | undefined;
 }
 
+export type LlmProgressEvent =
+  | { type: "init"; conversationId?: string | undefined; model?: string | undefined }
+  | { type: "tool"; name: string; state?: string | undefined }
+  | { type: "responding" }
+  | { type: "done"; durationMs?: number | undefined; totalTokens?: number | undefined };
+
 export interface LlmGenerateRequest {
   messages: readonly ChatMessage[];
   model: string;
@@ -25,6 +31,7 @@ export interface LlmGenerateRequest {
   timeoutMs?: number | undefined;
   maxTokens?: number | undefined;
   conversationId?: string | undefined;
+  onProgress?: ((event: LlmProgressEvent) => void) | undefined;
 }
 
 export interface LlmGenerateResponse {

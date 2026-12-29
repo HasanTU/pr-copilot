@@ -25,7 +25,7 @@ const llmProfileBaseSchema = z
   .object({
     backend: z.enum(LLM_BACKENDS).default("agent-cli"),
     provider: z.string().min(1).default("antigravity-cli"),
-    model: z.string().min(1).default("gemini-helium"),
+    model: z.string().min(1).default("gemini-helium-medium"),
     auth_source: z.string().min(1).default("antigravity-account"),
     api_key_env: z.string().min(1).optional(),
     max_tool_calls: z.number().int().positive().default(20),
@@ -36,7 +36,7 @@ const llmProfileBaseSchema = z
 export const llmLocalProfileSchema = llmProfileBaseSchema.default({
   backend: "agent-cli",
   provider: "antigravity-cli",
-  model: "gemini-helium",
+  model: "gemini-helium-medium",
   auth_source: "antigravity-account",
   max_tool_calls: 20,
   max_tokens: 32000,
@@ -46,11 +46,11 @@ export const llmCiProfileSchema = z
   .object({
     backend: z.enum(LLM_BACKENDS).default("agent-cli"),
     provider: z.string().min(1).default("antigravity-cli"),
-    model: z.string().min(1).default("gemini-helium"),
+    model: z.string().min(1).default("gemini-helium-medium"),
     auth_source: z.string().min(1).default("antigravity-account"),
     api_key_env: z.string().min(1).optional(),
     runner: z.literal("self-hosted").default("self-hosted"),
-    qa_model: z.string().min(1).default("gemini-helium"),
+    qa_model: z.string().min(1).default("gemini-helium-medium"),
     max_tool_calls: z.number().int().positive().default(15),
     max_tokens: z.number().int().positive().default(24000),
   })
@@ -58,10 +58,10 @@ export const llmCiProfileSchema = z
   .default({
     backend: "agent-cli",
     provider: "antigravity-cli",
-    model: "gemini-helium",
+    model: "gemini-helium-medium",
     auth_source: "antigravity-account",
     runner: "self-hosted",
-    qa_model: "gemini-helium",
+    qa_model: "gemini-helium-medium",
     max_tool_calls: 15,
     max_tokens: 24000,
   });
@@ -76,7 +76,7 @@ const llmSectionSchema = z
     local: {
       backend: "agent-cli",
       provider: "antigravity-cli",
-      model: "gemini-helium",
+      model: "gemini-helium-medium",
       auth_source: "antigravity-account",
       max_tool_calls: 20,
       max_tokens: 32000,
@@ -84,10 +84,10 @@ const llmSectionSchema = z
     ci: {
       backend: "agent-cli",
       provider: "antigravity-cli",
-      model: "gemini-helium",
+      model: "gemini-helium-medium",
       auth_source: "antigravity-account",
       runner: "self-hosted",
-      qa_model: "gemini-helium",
+      qa_model: "gemini-helium-medium",
       max_tool_calls: 15,
       max_tokens: 24000,
     },
