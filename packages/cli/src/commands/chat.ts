@@ -144,23 +144,25 @@ export async function runChatCommand(
   const rl = readline.createInterface({
     input: io.stdin,
     output: io.stdout,
+    prompt: "> ",
     terminal: Boolean((io.stdin as { isTTY?: boolean }).isTTY && io.stdout.isTTY),
   });
+  let closed = false;
+  rl.once("close", () => {
+    closed = true;
+  });
+  const showPrompt = (): void => {
+    if (!closed) {
+      rl.prompt();
+    }
+  };
 
   try {
-    while (true) {
-      let line: string;
-      try {
-        line = await rl.question("> ");
-      } catch (err) {
-        if ((err as { code?: string }).code === "ABORT_ERR") {
-          break;
-        }
-        break;
-      }
-
+    showPrompt();
+    for await (const line of rl) {
       const trimmed = line.trim();
       if (!trimmed) {
+        showPrompt();
         continue;
       }
       if (trimmed === "/exit" || trimmed === "/quit") {
@@ -169,6 +171,7 @@ export async function runChatCommand(
       if (trimmed === "/reset") {
         session.reset();
         io.stdout.write("Chat session reset.\n");
+        showPrompt();
         continue;
       }
       if (trimmed === "/findings") {
@@ -180,6 +183,7 @@ export async function runChatCommand(
             io.stdout.write(`- [${f.severity}] ${f.path}:${f.line} ${f.title}\n`);
           }
         }
+        showPrompt();
         continue;
       }
       if (trimmed.startsWith("/read ")) {
@@ -190,6 +194,7 @@ export async function runChatCommand(
         } catch (err) {
           io.stderr.write(`Error reading ${targetPath}: ${redactSecrets((err as Error).message)}\n`);
         }
+        showPrompt();
         continue;
       }
 
@@ -199,6 +204,7 @@ export async function runChatCommand(
       } catch (err) {
         io.stderr.write(`Error: ${redactSecrets((err as Error).message)}\n`);
       }
+      showPrompt();
     }
   } finally {
     rl.close();
